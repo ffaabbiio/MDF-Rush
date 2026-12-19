@@ -1150,6 +1150,37 @@ p {
     height: 54px;
   }
 }
+
+#mapaEV {
+  position: absolute;
+  top: calc(var(--pad) + 9.9em);
+  left: var(--pad);
+  width: min(18vw, 29vh, 250px);
+  height: auto;
+  background: transparent;
+  filter: drop-shadow(0 1px 2px #071a2b);
+  pointer-events: none;
+}
+.ev #callout {
+  left: 21%;
+  width: 36%;
+}
+@media (orientation: portrait) {
+  #mapaEV {
+    width: 36vw;
+    top: 34%;
+  }
+  .ev #callout {
+    left: 39%;
+    width: 56%;
+    font-size: 4vw;
+  }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  #mapaEV {
+    width: min(20vw, 37vh);
+  }
+}
 </style>
 </head>
 <body>
@@ -1193,6 +1224,7 @@ p {
 <div id="help"><span><kbd>A</kbd><kbd>D</kbd> Correr</span><span><kbd>Espaço</kbd> Pular</span><span><kbd>Shift</kbd> Planar</span></div>
 <div id="tip" role="status"></div>
 <section id="evHud" hidden>
+ <canvas id="mapaEV" width="480" height="300" role="img" aria-label="Mapa da volta. Zumpa em amarelo, rivais à frente em vermelho e atrás em azul."></canvas>
  <div id="place" class="panel"><span id="rank">12º</span><small>/ 12</small></div>
  <div id="charge" class="panel"><div><small>⚡ BATERIA</small><strong id="percent">100%</strong></div><div class="track"><i id="level"></i></div></div>
  <button id="torqueEV" class="panel">⚡ TORQUE <strong id="cargasEV"></strong><small>ESPAÇO / SHIFT</small></button>
@@ -8606,7 +8638,96 @@ function iniciarEletrica() {
     .replaceChildren(...Array.from({ length: 10 }, () => document.createElement('i')));
   reiniciar();
 }
+// Projeta os metros de uma volta num circuito esquemático fechado.
+function desenharMapaEV(j) {
+  const c = $('mapaEV').getContext('2d');
+  c.setTransform(2, 0, 0, 2, 0, 0);
+  c.clearRect(0, 0, 240, 150);
+  function ponto(m, lateral = 0) {
+    const a = (2 * Math.PI * Math.min(m, EV.distancia)) / EV.porVolta;
+    const x = Math.sin(a),
+      y = Math.cos(a);
+    return {
+      x: 120 + (92 + lateral) * x + 6 * Math.sin(3 * a),
+      y: 73 + (48 + lateral) * y + 7 * Math.sin(4 * a),
+    };
+  }
+  c.beginPath();
+  for (let i = 0; i <= 200; i++) {
+    const p = ponto((i * EV.porVolta) / 200);
+    c.lineTo(p.x, p.y);
+  }
+  c.closePath();
+  for (const [cor, largura] of [
+    ['#9bafbe', 14],
+    ['#304659', 10],
+  ]) {
+    c.strokeStyle = cor;
+    c.lineWidth = largura;
+    c.stroke();
+  }
+  for (const m of EV.locais) {
+    const p = ponto(m, 11);
+    c.fillStyle = '#52ff91';
+    c.fillRect(p.x - 6, p.y - 5, 12, 10);
+  }
+  for (let i = 0; i < 8; i++) {
+    c.fillStyle = (i + Math.floor(i / 2)) % 2 ? 'white' : '#081523';
+    c.fillRect(116 + (i % 2) * 4, 113 + Math.floor(i / 2) * 4, 4, 4);
+  }
+  c.textAlign = 'center';
+  c.fillStyle = '#f4fbff';
+  c.font = 'italic 18px Label';
+  const volta = 'VOLTA ' + j.volta + ' / ' + EV.voltas;
+  c.strokeStyle = '#071a2b';
+  c.lineWidth = 4;
+  c.strokeText(volta, 120, 70);
+  c.fillText(volta, 120, 70);
+  c.font = '14px Label';
+  c.fillStyle = '#ffdb41';
+  c.strokeText('▲ ZUMPA', 120, 89);
+  c.fillText('▲ ZUMPA', 120, 89);
+  const eu = ponto(j.metros, j.p.x * 0.78);
+  const usados = [eu];
+  // Se o pelotão estiver compacto, distribui os pontos em fileiras próximas.
+  for (const e of j.rivais) {
+    const p = ponto(e.m, e.x * 0.8);
+    let x = p.x,
+      y = p.y;
+    for (let n = 0; n < 80 && usados.some((q) => (q.x - x) ** 2 + (q.y - y) ** 2 < (q === eu ? 215 : 103)); n++) {
+      const r = 6 * Math.sqrt(n + 1);
+      x = clampEV(p.x + r * Math.cos(n * 2.4), 7, 233);
+      y = clampEV(p.y + r * Math.sin(n * 2.4), 7, 143);
+    }
+    usados.push({ x, y });
+    c.beginPath();
+    c.arc(x, y, 4.8, 0, Math.PI * 2);
+    c.fillStyle = e.m > j.metros ? '#ff5363' : '#49ddff';
+    c.fill();
+    c.strokeStyle = '#061826';
+    c.lineWidth = 1.6;
+    c.stroke();
+  }
+  const frente = ponto(j.metros + 1, j.p.x * 0.78);
+  c.save();
+  c.translate(eu.x, eu.y);
+  c.scale(1.32, 1.32);
+  c.rotate(Math.atan2(frente.y - eu.y, frente.x - eu.x));
+  c.beginPath();
+  c.moveTo(11, 0);
+  c.lineTo(-8, 8);
+  c.lineTo(-5, 0);
+  c.lineTo(-8, -8);
+  c.closePath();
+  c.strokeStyle = '#08131d';
+  c.lineWidth = 4;
+  c.stroke();
+  c.fillStyle = '#ffdb41';
+  c.fill();
+  c.restore();
+}
 function painelEV() {
+  desenharMapaEV(jogo);
   const j = jogo;
   $('electricStart').hidden = !j.pronta;
   if (j.pronta)
