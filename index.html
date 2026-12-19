@@ -8660,6 +8660,11 @@ const provocacoesEV = [
 let proximaFalaEV = Math.floor(Math.random() * provocacoesEV.length);
 
 function mostrarProvocacao(j) {
+  if (j.bateria === 0 && j.aPe < 1) {
+    $('callout').textContent = 'Dirige ai Amanda, vou empurrar';
+    j.falaAte = j.tempo + 0.8;
+    return;
+  }
   if (j.tempo < j.falaAte) return;
   if (!j.falasPendentes) {
     $('callout').textContent = '';
