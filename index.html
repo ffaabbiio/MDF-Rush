@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<script data-local>
+// Em file://, o navegador bloqueia a leitura direta do GLB por fetch.
+if (location.protocol === 'file:') location.replace('./Jogar.html');
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111d28">
+<title>MDF Rush • O Cartão do Serjão</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main id="game">
+<canvas id="view" aria-label="Fase 1, Loja Domingues. Leve Zumpa até o escritório à direita."></canvas>
+<div id="shade"></div>
+<div id="smog"></div>
+<section id="bossHud" hidden>
+ <div id="bill" class="panel">
+  <div><strong>EXTRATO GIGANTE DO SERJÃO</strong><b id="hpText"></b></div>
+  <div id="billTrack" role="progressbar" aria-label="Fatura do Serjão" aria-valuemin="0" aria-valuemax="100"><i id="hp"></i></div>
+  <small id="pattern"></small>
+ </div>
+ <div id="combatHint"></div><div id="rapid"></div>
+</section>
+<div id="modeloStatus" role="status">
+ <span id="modeloTexto">Carregando Zumpa…</span>
+ <label id="escolher" hidden>Abrir GLB<input id="modeloLocal" type="file" accept=".glb" hidden></label>
+</div>
+<header>
+ <section class="panel credit">
+  <svg class="card" viewBox="0 0 48 36"><rect x="1" y="2" width="46" height="32" rx="5" fill="#ffc633"/><path d="M1 9H47V15H1Z" fill="#8a4b14"/><path d="M6 26H19M23 26H28" stroke="#fff6bf" stroke-width="3"/><circle cx="39" cy="25" r="4" fill="#f07622"/></svg>
+  <div class="funds"><div><small>LIMITE DO CARTÃO</small><strong id="limit">R$ 5.000,00</strong></div>
+  <div class="bar"><i></i><i></i><i></i><i></i><i></i></div></div>
+ </section>
+ <div class="brand"><h1><span>MDF</span> <em>RUSH</em></h1><b>O CARTÃO DO SERJÃO</b></div>
+ <section class="right">
+  <div class="panel spend"><svg viewBox="0 0 48 36"><path fill="#1f9256" stroke="#87ed81" stroke-width="2" d="M2 5H44V32H2Z"/><path fill="#63cd75" stroke="#beffa1" stroke-width="2" d="M5 2H46V28H5Z"/><path d="M10 11Q14 11 14 7H37Q37 11 41 11V19Q37 19 37 23H14Q14 19 10 19Z" fill="#247b56"/><circle cx="25" cy="15" r="10" fill="#b5fb89"/><text x="25" y="21" text-anchor="middle" font-family="Arial" font-weight="900" font-size="17" fill="#226447">$</text></svg><div><small>GASTOS</small><strong id="spent">R$ 0,00</strong></div></div>
+  <button class="panel icon" id="audio" title="Som (M)" aria-label="Desativar som"><svg viewBox="0 0 24 24"><path d="M3 9H7L13 4V20L7 15H3Z" fill="currentColor"/><path id="waves" d="M16 8Q20 12 16 16M19 5Q26 12 19 19" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button>
+  <button class="panel icon" id="pause" title="Pausa (Esc)" aria-label="Pausar"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 4H10V20H5ZM14 4H19V20H14Z"/></svg></button>
+ </section>
+</header>
+<section id="roadHud" hidden>
+ <div class="panel dash"><strong id="kmh">85</strong> km/h <b id="boost"></b></div>
+ <div class="panel route">
+  <div><span id="meters">0 m</span><span>SHOPPING · 1.000 m</span></div>
+  <div class="track"><i id="progress"></i></div>
+ </div>
+ <div class="panel tricks">ESTILO <strong id="styleScore">0</strong></div>
+</section>
+<div id="help"><span><kbd>A</kbd><kbd>D</kbd> Correr</span><span><kbd>Espaço</kbd> Pular</span><span><kbd>Shift</kbd> Planar</span></div>
+<div id="tip" role="status"></div>
+<section id="evHud" hidden>
+ <div id="place" class="panel"><span id="rank">12º</span><small>/ 12</small></div>
+ <div id="charge" class="panel"><div><small>⚡ BATERIA</small><strong id="percent">100%</strong></div><div class="track"><i id="level"></i></div></div>
+ <button id="torqueEV" class="panel">⚡ TORQUE <strong id="cargasEV"></strong><small>ESPAÇO / SHIFT</small></button>
+ <div id="warning"></div>
+ <div id="callout"></div>
+ <div id="electricStart"><b>CORRIDA ELÉTRICA</b><span>Acelere para largar · 3 voltas · Termine no top 3</span></div>
+</section>
+<div id="touch">
+ <div><button data-action="left" data-stages="1234" aria-label="Esquerda">◄</button><button data-action="right" data-stages="1234" aria-label="Direita">►</button></div>
+ <div>
+  <button data-action="attack" data-stages="4" hidden>ATACAR</button>
+  <button data-action="jump" data-stages="124"><span id="jumpLabel">PULAR</span><small id="jumpHint">SEGURE PARA PLANAR</small></button>
+  <button data-action="boost" data-stages="3" hidden>⚡ TORQUE</button>
+  <button data-action="down" data-stages="3" hidden>FREAR</button>
+  <button data-action="up" data-stages="3" hidden>ACELERAR</button>
+ </div>
+</div>
+<div id="padToast" role="status" hidden></div>
+<div id="overlay" hidden>
+ <section class="dialog">
+  <small id="eyebrow"></small>
+  <h2 id="message"></h2>
+  <p id="detail"></p>
+  <strong id="total" hidden></strong>
+  <div class="actions"><button id="nextStage" hidden>Ir para a Fase 2 (Rodovia)</button><button id="resume">Continuar</button><button id="restart">Reiniciar</button></div>
+ </section>
+</div>
+</main>
+<script src="./vendor/three.min.js"></script>
+<script src="./src/physics.js"></script>
+<script src="./src/actor.js"></script>
+<script src="./src/scenery.js"></script>
+<script src="./src/road.js"></script>
+<script src="./src/bike.js"></script>
+<script src="./src/highway.js"></script>
+<script src="./src/electric.js"></script>
+<script src="./src/cars.js"></script>
+<script src="./src/circuit.js"></script>
+<script src="./src/ev-ui.js"></script>
+<script src="./src/battle.js"></script>
+<script src="./src/receipt.js"></script>
+<script src="./src/setup.js"></script>
+<script src="./src/final-ui.js"></script>
+<script src="./src/input.js"></script>
+<script src="./src/game.js"></script>
+</body></html>
