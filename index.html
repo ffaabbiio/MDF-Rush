@@ -5595,6 +5595,53 @@ class Zumpa {
       }
     }
   }
+  empurrar(progresso, metros, velocidade, voltando) {
+    // Do banco à lateral, depois contorna a traseira até apoiar as mãos.
+    const curva = (a, b) => THREE.MathUtils.smoothstep(progresso, a, b);
+    const sair = curva(0, 0.23),
+      andar = curva(0.21, 0.76),
+      alinhar = curva(0.72, 1);
+    const apoio = curva(0.87, 1);
+    const ritmo = Math.min(1, velocidade / EV.velocidadeEmpurrando);
+    const passo = Math.sin(metros * 4.6 + progresso * 24) * (sair * (1 - apoio) + ritmo * apoio);
+    this.raiz.position.set(
+      EV.piloto.x - 0.99 * sair + 1.386 * alinhar,
+      EV.piloto.y * (1 - sair) + 0.024 * passo * passo,
+      0.06 + 2.95 * andar,
+    );
+    this.giro.rotation.y =
+      (voltando ? Math.PI : (-Math.PI / 2) * (1 - curva(0.17, 0.3))) +
+      (voltando ? -0.5 : 0.5) * Math.PI * curva(0.69, 0.8) +
+      0.5 * Math.PI * curva(0.92, 1);
+    if (!this.modelo) {
+      for (const [i, s] of [-1, 1].entries()) {
+        const m = this.provisorio.getObjectByName('braco' + s);
+        m.rotation.x = -1.34 * apoio;
+        m.position.set(0.32 * s, 1 + 0.17 * apoio, 0.36 * apoio);
+        this.pernas[i].position.set(s * 0.15, 0.27, s * 0.12 * passo);
+        this.pernas[i].rotation.x = -s * 0.5 * passo;
+      }
+      return;
+    }
+    this.osso('Spine', 0.36 * apoio);
+    this.osso('Spine2', 0.12 * apoio);
+    this.osso('Head', -0.33 * apoio);
+    this.modelo.updateWorldMatrix(true, false);
+    for (const s of [-1, 1]) {
+      const lado = s > 0 ? 'Left' : 'Right';
+      const fase = s * passo;
+      this.orientar(lado + 'UpLeg', s * 0.08, -1, 0.18 + fase * 0.54);
+      this.orientar(lado + 'Leg', 0, -1, -0.25 + fase * 0.47);
+      this.osso(lado + 'Foot', 0.1 * fase);
+      this.orientar(lado + 'Arm', s * 0.13, -1 + 0.57 * apoio, apoio - fase * 0.33 * (1 - apoio));
+      this.orientar(lado + 'ForeArm', 0, -1 + 0.82 * apoio, 0.24 + apoio);
+      this.orientar(lado + 'Hand', 0, 0.95, 0.1);
+      for (const dedo of ['Index', 'Middle', 'Ring', 'Pinky']) {
+        this.osso(lado + 'Hand' + dedo + '1');
+        this.osso(lado + 'Hand' + dedo + '2');
+      }
+    }
+  }
   desmontar() {
     this.raiz.scale.setScalar(1);
     for (const [i, s] of [-1, 1].entries()) {
@@ -7415,6 +7462,8 @@ class Rodovia extends Loja {
 <script>
 // Grandezas de calibração em km/h, km/h por segundo, segundos e porcentagem.
 const EV = {
+  velocidadeEmpurrando: 7,
+  tempoDesembarque: 2,
   velocidadeMaxima: 196,
   velocidadeBoost: 302,
   aceleracao: 85,
@@ -7466,9 +7515,7 @@ class Eletrica {
       [1835, 4],
     ])
       this.itens.push({ tipo: 'controle', m, x });
-    this.itens = EV.inicios.flatMap((inicio) =>
-      this.itens.map((item) => ({ ...item, m: inicio + item.m })),
-    );
+    this.itens = EV.inicios.flatMap((inicio) => this.itens.map((item) => ({ ...item, m: inicio + item.m })));
     this.rivais = Array.from({ length: 11 }, (_, i) => ({
       i,
       faixa: [-3, 3, -6, 6][i % 4],
@@ -7484,6 +7531,7 @@ class Eletrica {
     this.pronta = true;
     this.limite = 5000;
     this.gastos = this.base;
+    this.aPe = 0;
     this.bateria = 100;
     this.posicao = 12;
     this.p = { x: 0, vx: 0, inv: 0 };
@@ -7541,7 +7589,8 @@ class Eletrica {
       const d = e.m - this.metros,
         dx = this.p.x - e.x;
       if (d > 0) pos++;
-      if (this.box?.fase === 'carga' && dif <= 0 && d > 0) this.emit('buzina', e.i);
+      if ((this.bateria === 0 || this.box?.fase === 'carga') && dif <= 0 && d > 0)
+        this.emit('buzina', e.i);
       if (d > 1 && d < 18 && Math.abs(dx) < 2.8)
         nevoa = Math.max(nevoa, (1 - d / 20) * (1 - Math.abs(dx) / 3));
       const bateu = Math.abs(d) < 4.03 && Math.abs(dx) < 1.88;
@@ -7560,7 +7609,7 @@ class Eletrica {
     }
   }
   iniciarBox(m) {
-    this.box = { m, fase: 'entrada', origem: this.metros, x: this.p.x, tempo: 0 };
+    this.box = { manual: !this.bateria, m, fase: 'entrada', origem: this.metros, x: this.p.x, tempo: 0 };
     this.p.vx = 0;
     this.turbo = 0;
     this.emit('entrada');
@@ -7569,7 +7618,10 @@ class Eletrica {
     const b = this.box;
     if (b.fase === 'entrada') {
       const faltam = b.m - this.metros;
-      this.kmh = Math.min(Math.max(this.kmh, 32), 159, Math.sqrt(2 * 24 * faltam) * 3.6);
+      this.kmh = Math.min(
+        b.manual ? EV.velocidadeEmpurrando : Math.min(Math.max(this.kmh, 32), 159),
+        Math.sqrt(2 * 24 * faltam) * 3.6,
+      );
       this.metros = Math.min(b.m, this.metros + (dt * this.kmh) / 3.6);
       const t = clampEV((this.metros - b.origem) / (b.m - b.origem), 0, 1);
       this.p.x = b.x + (EV.lateralBox - b.x) * t * t * (3 - 2 * t);
@@ -7583,6 +7635,7 @@ class Eletrica {
       }
     } else if (b.fase === 'carga') {
       b.tempo += dt;
+      if (b.manual) this.aPe = Math.max(0, 1 - b.tempo / EV.tempoDesembarque);
       this.bateria = b.carga + (100 - b.carga) * Math.min(1, b.tempo / EV.tempoRecarga);
       if (b.tempo >= EV.tempoRecarga) {
         this.bateria = 100;
@@ -7612,14 +7665,35 @@ class Eletrica {
     if (!this.bateria) {
       this.turbo = 0;
       this.kmh = this.p.vx = 0;
-      this.perder('bateria');
+      this.aPe = 0;
     }
   }
   dirigir(dt, comando) {
     const { acelerar, frear, direcao = 0 } = comando;
+    const empurrando = !this.bateria;
+    if (empurrando && this.aPe < 1) {
+      this.aPe = Math.min(1, this.aPe + dt / EV.tempoDesembarque);
+      return;
+    }
     if (frear) this.turbo = 0;
-    const max = this.turbo > 0 ? EV.velocidadeBoost : EV.velocidadeMaxima;
-    const aceleracao = frear ? -152 : this.turbo > 0 ? EV.forcaTorque : acelerar ? EV.aceleracao : -33;
+    const max = empurrando
+      ? EV.velocidadeEmpurrando
+      : this.turbo > 0
+        ? EV.velocidadeBoost
+        : EV.velocidadeMaxima;
+    const aceleracao = empurrando
+      ? frear
+        ? -18
+        : acelerar
+          ? 6
+          : -8
+      : frear
+        ? -152
+        : this.turbo > 0
+          ? EV.forcaTorque
+          : acelerar
+            ? EV.aceleracao
+            : -33;
     this.kmh =
       this.kmh > max
         ? Math.max(max, this.kmh - (frear ? 152 : 108) * dt)
@@ -7632,8 +7706,10 @@ class Eletrica {
     p.vx += (lateral - p.vx) * (1 - Math.exp(-dt * 10));
     p.x += p.vx * dt;
     this.metros = Math.min(EV.distancia, this.metros + v * dt);
-    this.consumir(dt);
-    if (this.estado !== 'jogo') return;
+    if (!empurrando) {
+      this.consumir(dt);
+      if (!this.bateria) return;
+    }
     const faixa = EV.faixaVerde;
     // A curva sozinha não deve encaminhar o carro ao box.
     if (p.x >= faixa.esquerda && p.x <= faixa.direita && (direcao > 0 || p.vx > 3)) {
@@ -7647,9 +7723,14 @@ class Eletrica {
     }
     const grama = Math.abs(p.x) > EV.largura - 0.35;
     if (grama) {
-      if (!this.fora) this.dano();
-      p.x = Math.sign(p.x) * 7.55;
-      p.vx = -Math.sign(p.x) * 3;
+      if (empurrando) {
+        p.x = Math.sign(p.x) * 8.5;
+        p.vx = 0;
+      } else {
+        if (!this.fora) this.dano();
+        p.x = Math.sign(p.x) * 7.55;
+        p.vx = -Math.sign(p.x) * 3;
+      }
     }
     this.fora = grama;
     if (this.estado !== 'jogo') return;
@@ -8343,9 +8424,7 @@ class Autodromo extends Loja {
           c.fillRect(i * 12 + 3, j * 25 + 1, 6, 7);
         }
     });
-    for (const inicio of EV.inicios.flatMap((base) =>
-      [4, 345, 762, 1196, 1435, 1890].map((m) => base + m),
-    )) {
+    for (const inicio of EV.inicios.flatMap((base) => [4, 345, 762, 1196, 1435, 1890].map((m) => base + m))) {
       for (let q = 0; q < 9; q++) {
         const m = inicio + q * 12;
         for (const s of [-1, 1]) {
@@ -8526,6 +8605,7 @@ class Autodromo extends Loja {
     this.heroi.raiz.position.set(EV.piloto.x, EV.piloto.y, EV.piloto.z);
     this.heroi.raiz.scale.setScalar(EV.piloto.scale);
     this.heroi.giro.rotation.y = MODELO.frenteDireita + Math.PI / 2;
+    if (j.aPe) this.heroi.empurrar(j.aPe, m, j.kmh, j.box?.fase === 'carga');
     for (const wheel of this.carroEV.userData.rodas) wheel.rotation.x = -m / 0.35;
     for (const e of j.rivais) {
       e.mesh.visible = e.m - m > -8 && e.m - m < 210 && !(e.m - m < -3.8 && Math.abs(x - e.x) < 1.98);
@@ -8543,15 +8623,19 @@ class Autodromo extends Loja {
     }
     const k = tangenteEV(m),
       box = clampEV((x - 7) / 5, 0, 1);
-    const dist = 7.42 + Math.max(0, 1.14 - camera.aspect) * 3.5 + box * 1.8;
-    const cam = this.ponto(m, x * 0.91 + box * 3.55, 3.24 + box * 1.12);
+    const dist = 7.42 + 3.1 * j.aPe + Math.max(0, 1.14 - camera.aspect) * 3.5 + box * 1.8;
+    const cam = this.ponto(
+      m,
+      x * 0.91 - Math.min(camera.aspect * 2.6, 4.3) * j.aPe + box * 3.55,
+      3.24 + box * 1.12,
+    );
     cam.z += dist / Math.hypot(1, k);
     cam.x -= (k * dist) / Math.hypot(1, k);
     cam.y -= dist * subidaEV(m) * 0.67;
     camera.position.copy(cam);
     camera.position.x += abalo * (Math.random() - 0.5);
     camera.position.y += abalo * (Math.random() - 0.5);
-    const alvo = this.ponto(m + 13, x * 0.64 - box * 4, -0.4);
+    const alvo = this.ponto(m + 13, x * 0.64 - box * 4 - j.aPe * 3, -0.4 - 1.8 * j.aPe);
     camera.lookAt(alvo);
     const tilt = clampEV((tangenteEV(m + 14) - k) * 0.45 - j.p.vx * 0.002, -0.065, 0.065);
     this.giro = THREE.MathUtils.damp(this.giro, tilt, 4.6, dt);
@@ -8597,7 +8681,7 @@ function instrucoesEV() {
   return (
     'Termine entre os três primeiros. ' +
     comandos +
-    ' Entre na faixa verde à direita para recarregar a bateria e repor os dois impulsos. Se a bateria zerar, a corrida acaba.'
+    ' Entre na faixa verde à direita para recarregar a bateria e repor os dois impulsos. Sem bateria, segure o acelerador para empurrar até a faixa verde.'
   );
 }
 function iniciarEletrica() {
@@ -8694,7 +8778,11 @@ function desenharMapaEV(j) {
     const p = ponto(e.m, e.x * 0.8);
     let x = p.x,
       y = p.y;
-    for (let n = 0; n < 80 && usados.some((q) => (q.x - x) ** 2 + (q.y - y) ** 2 < (q === eu ? 215 : 103)); n++) {
+    for (
+      let n = 0;
+      n < 80 && usados.some((q) => (q.x - x) ** 2 + (q.y - y) ** 2 < (q === eu ? 215 : 103));
+      n++
+    ) {
       const r = 6 * Math.sqrt(n + 1);
       x = clampEV(p.x + r * Math.cos(n * 2.4), 7, 233);
       y = clampEV(p.y + r * Math.sin(n * 2.4), 7, 143);
@@ -8748,21 +8836,30 @@ function painelEV() {
         ? Math.max(1, Math.floor(j.bateria))
         : 0) + '%';
   $('smog').style.opacity = Math.min(0.82, j.fumaca * 0.86 + Math.max(0, (j.nuvem || 0) - j.tempo));
-  $('cargasEV').textContent = j.cargas + '/' + EV.cargasTorque;
-  $('torqueEV').disabled =
-    !j.cargas || j.intervalo > 0 || !j.bateria || !!(j.box && j.box.fase !== 'saida');
+  $('cargasEV').textContent = j.aPe || j.box?.fase === 'carga' ? '—' : j.cargas + '/' + EV.cargasTorque;
+  $('torqueEV').disabled = !j.cargas || j.intervalo > 0 || !j.bateria || !!(j.box && j.box.fase !== 'saida');
   $('boost').textContent =
     j.turbo > 0 ? '⚡ TORQUE' : j.cargas && j.intervalo > 0 ? Math.ceil(j.intervalo) + ' s' : '';
   if (j.tempo >= (j.corAte || 0)) $('rank').style.color = '';
   mostrarProvocacao(j);
   const proximo = EV.boxes.find((b) => b - j.metros >= EV.faixaVerde.fim);
   let aviso = '';
-  if (j.box?.fase === 'entrada') aviso = 'BOX EV · FRENAGEM AUTOMÁTICA';
+  if (j.box?.fase === 'entrada' && j.box.manual)
+    aviso = 'EMPURRANDO ATÉ O BOX · ' + Math.ceil(j.box.m - j.metros) + ' m';
+  else if (j.box?.fase === 'entrada') aviso = 'BOX EV · FRENAGEM AUTOMÁTICA';
   else if (j.box?.fase === 'carga')
     aviso = '⚡ RECARREGANDO · ' + (EV.tempoRecarga - j.box.tempo).toFixed(1).replace('.', ',') + ' s';
-  else if (!j.bateria) aviso = 'SEM BATERIA';
-  else if (!j.box && proximo - j.metros <= EV.faixaVerde.inicio)
-    aviso = 'RECARGA · ENTRE NA FAIXA VERDE →';
+  else if (!j.bateria) {
+    const falta = proximo - j.metros - EV.faixaVerde.inicio;
+    aviso =
+      j.aPe < 1
+        ? 'SEM BATERIA · ZUMPA DESCENDO'
+        : !proximo
+          ? 'EMPURRE ATÉ A CHEGADA'
+          : falta <= 0
+            ? 'EMPURRE PARA A DIREITA →'
+            : 'ACELERE PARA EMPURRAR · FAIXA EM ' + Math.ceil(falta) + ' m';
+  } else if (!j.box && proximo - j.metros <= EV.faixaVerde.inicio) aviso = 'RECARGA · ENTRE NA FAIXA VERDE →';
   else if (!j.box && proximo - j.metros < EV.faixaVerde.inicio + 125)
     aviso = 'FAIXA VERDE EM ' + Math.ceil(proximo - j.metros - EV.faixaVerde.inicio) + ' m →';
   else if (j.bateria < 25 && proximo) aviso = 'BATERIA BAIXA · PROCURE RECARGA!';
@@ -8794,15 +8891,13 @@ function mensagemEV() {
         : 'Zumpa no pódio!'
       : {
           cartao: 'Bateu o carro e o Serjão bloqueou o cartão!',
-          bateria: 'Sem bateria!',
+
           podio: 'Fora do pódio!',
         }[j.motivo];
   const dica =
     j.estado === 'venceu'
       ? 'Agora enfrente o Extrato Gigante no quarto gamer. Segure o ataque para atirar e pule para desviar dos boletos.'
-      : j.motivo === 'bateria'
-        ? 'O carro parou na pista. Entre na faixa verde à direita antes de a bateria zerar.'
-        : 'Termine em 1º, 2º ou 3º para vencer.';
+      : 'Termine em 1º, 2º ou 3º para vencer.';
   return [
     titulo,
     j.posicao +
@@ -10056,9 +10151,69 @@ let som = true,
   tempoDica = 0,
   abalo = 0;
 function audio() {
-  if (!window.AudioContext) return;
-  if (!ctx) ctx = new AudioContext();
-  if (ctx.state === 'suspended') ctx.resume();
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio || !som) return;
+  if (!ctx) {
+    ctx = new Audio({ latencyHint: 'interactive' });
+    ctx.onstatechange = atualizarTemaLoja;
+  }
+  if (ctx.state === 'suspended' || ctx.state === 'interrupted') ctx.resume().catch(() => {});
+  atualizarTemaLoja();
+}
+// Tema da loja. Sintetizado localmente, sem download ou temporizador de notas.
+let temaLoja, fonteLoja;
+function criarTemaLoja() {
+  const taxa = 22050,
+    passo = taxa / 8;
+  const buffer = ctx.createBuffer(1, 128 * passo, taxa);
+  const dados = buffer.getChannelData(0);
+  function nota(inicio, midi, duracao, volume, baixo = false) {
+    const fase = (2 * Math.PI * 440 * 2 ** ((midi - 69) / 12)) / taxa;
+    const amostras = Math.floor(duracao * passo),
+      offset = Math.floor(inicio * passo);
+    for (let i = 0; i < amostras; i++) {
+      const envelope = Math.min(1, i / 85) * (1 - i / amostras) ** 2;
+      dados[offset + i] +=
+        volume *
+        envelope *
+        (Math.sin(fase * i) + (baixo ? 0.18 : 0.33) * Math.sin(fase * i * (baixo ? 2 : 3)));
+    }
+  }
+  const frases = [
+    [76, 79, 81, 84, 83, 79],
+    [74, 76, 79, 81, 76, 74],
+    [72, 74, 76, 79, 81, 84],
+    [83, 79, 76, 74, 71, 74],
+    [76, 79, 84, 88, 86, 84],
+    [81, 84, 86, 83, 79, 76],
+    [77, 81, 84, 81, 79, 76],
+    [74, 71, 74, 79, 76, 72],
+  ];
+  frases.forEach((frase, k) => {
+    const base = [45, 43, 41, 40, 45, 43, 41, 43][k],
+      t = k * 16;
+    [0, 3, 6, 8, 12, 14].forEach((u, i) => nota(t + u, frase[i], i === 3 ? 3.7 : 1.91, 0.045));
+    [0, 4, 7, 10, 12].forEach((u, i) => nota(t + u, base + [0, 7, 12, 7, 0][i], 2.9, 0.063, true));
+  });
+  return buffer;
+}
+function atualizarTemaLoja() {
+  const ativo = ctx && som && stage === 1 && !pausado && jogo.estado === 'jogo' && !document.hidden;
+  if (!ativo) {
+    if (fonteLoja) {
+      fonteLoja.stop();
+      fonteLoja.disconnect();
+      fonteLoja = null;
+    }
+    return;
+  }
+  if (fonteLoja) return;
+  temaLoja ??= criarTemaLoja();
+  fonteLoja = ctx.createBufferSource();
+  fonteLoja.buffer = temaLoja;
+  fonteLoja.loop = true;
+  fonteLoja.connect(ctx.destination);
+  fonteLoja.start();
 }
 // Frase original em duas vozes, sintetizada uma vez para uso offline.
 let temaTurbo, fonteTurbo;
@@ -10359,12 +10514,13 @@ $('nextStage').onclick = () => {
   else if (stage === 3) iniciarSetup();
 };
 function atualizarMotor() {
+  atualizarTemaLoja();
   musicaTurbo();
   if (!motor) return;
   const ativo = som && !pausado && jogo.estado === 'jogo';
   if (stage === 3) {
     motor.g.gain.setTargetAtTime(
-      ativo && jogo.kmh > 0 ? (jogo.turbo > 0 ? 0.036 : 0.016) : 0,
+      ativo && jogo.bateria > 0 && jogo.kmh > 0 ? (jogo.turbo > 0 ? 0.036 : 0.016) : 0,
       ctx.currentTime,
       0.06,
     );
@@ -10441,6 +10597,7 @@ $('audio').onclick = () => {
   $('waves').setAttribute('d', som ? 'M16 8Q20 12 16 16M19 5Q26 12 19 19' : 'M16 9L22 15M22 9L16 15');
   $('audio').setAttribute('aria-label', som ? 'Desativar som' : 'Ativar som');
   $('audio').blur();
+  atualizarTemaLoja();
   if (som) {
     audio();
     tocar('nota');
@@ -10448,13 +10605,22 @@ $('audio').onclick = () => {
 };
 const manager = new InputManager();
 const input = manager.input;
-for (const type of ['keydown', 'pointerdown'])
-  window.addEventListener(type, audio, { capture: true, once: true });
+for (const type of ['keydown', 'pointerdown', 'pointerup', 'touchend', 'click']) {
+  window.addEventListener(
+    type,
+    () => {
+      if (ctx?.state !== 'running') audio();
+    },
+    { capture: true, passive: true },
+  );
+}
+document.addEventListener('visibilitychange', atualizarTemaLoja);
 window.addEventListener('blur', () => {
   manager.reset();
   if (!pausado && !inicio && jogo.estado === 'jogo') pausa();
 });
 function iniciarMovimento() {
+  if (!ctx) audio();
   inicio = false;
   dica('Esconda a fatura no escritório  →', 2.55);
   $('help').style.opacity = 0;
