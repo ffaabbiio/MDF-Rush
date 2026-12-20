@@ -6651,7 +6651,7 @@ const PISTA = {
   voo: 12.4,
   rampas: [165, 392, 649, 887],
   perigos: {
-    cones: [63, 212, 354, 493, 730, 969],
+    mesa: [63, 212, 354, 493, 730, 969],
     carro: [103, 267, 452, 536, 696, 807, 937],
     obras: [132, 322, 610, 769, 849],
     boleto: [242, 301, 477, 574, 746, 827, 983],
@@ -6676,8 +6676,8 @@ class Corrida {
           x,
           tipo,
           origem: x,
-          altura: tipo === 'carro' ? 1.27 : 0.68,
-          largura: tipo === 'carro' ? 1.42 : tipo === 'obras' ? 1.21 : 0.78,
+          altura: tipo === 'mesa' ? 1.35 : tipo === 'carro' ? 1.27 : 0.68,
+          largura: tipo === 'carro' ? 1.42 : tipo === 'obras' ? 1.21 : 1.02,
           y: 0,
           indice: i,
         });
@@ -7202,12 +7202,14 @@ class Rodovia extends Loja {
     super(scene, false);
     this.fim = PISTA.fim * PISTA.escala;
     this.planoDeFundo();
+    this.mesas = [];
+    this.convidados = new Map();
+    this.garagem = new Garagem(this);
     this.asfalto(jogo);
     this.paisagem();
     this.destino();
     this.agrupar(false);
-    this.garagem = new Garagem(this);
-    this.carros = jogo.perigos.filter(e => e.tipo === 'carro');
+    this.carros = jogo.perigos.filter((e) => e.tipo === 'carro');
     const cores = [0x00ad95, 0xffca16, 0x6c35d6, 0xff4229, 0x3854be, 0xef2586, 0x50b72d];
     for (const carro of this.carros) {
       carro.mesh = this.garagem.criar(cores[carro.indice], carro.indice, 0.39);
@@ -7425,12 +7427,12 @@ class Rodovia extends Loja {
       this.box(x, 0.23, -2.6, 0.11, 0.96, 0.11, 0x332c40);
       this.box(x, 0.53, -2.51, 0.175, 0.094, 0.029, faixa);
     }
-    for (const e of j.perigos)
-      if (e.tipo === 'cones') {
-        e.mesh = new THREE.Group();
-        this.scene.add(e.mesh);
-        for (const x of [-0.59, 0, 0.59]) this.cone(x, 0, e.mesh);
+    for (const e of j.perigos) {
+      if (e.tipo === 'mesa') {
+        e.mesh = this.criarMesa();
+        this.mesas.push(e);
       }
+    }
     for (const r of j.rampas) {
       const h = PISTA.altura,
         l = PISTA.subida;
@@ -7480,6 +7482,104 @@ class Rodovia extends Loja {
         : this.lote(geo, i % 2 ? 0xfff9e4 : laranja, x, 0.195 + i * 0.123, z, 1, 1, 1),
     );
   }
+  criarMesa() {
+    const mesa = new THREE.Group();
+    this.scene.add(mesa);
+    const madeira = 0xb56834,
+      ferro = 0x263342;
+    const bloco = (x, y, z, w, h, d, cor) => this.bloco(mesa, x, y, z, w, h, d, cor, 0.025);
+    bloco(0, 0.72, 0, 1.04, 0.09, 0.72, madeira);
+    bloco(0, 0.36, 0, 0.13, 0.72, 0.13, ferro);
+    bloco(0, 0.05, 0, 0.68, 0.08, 0.46, ferro);
+    for (const lado of [-1, 1]) {
+      const x = lado * 0.81;
+      bloco(x, 0.42, 0, 0.48, 0.09, 0.48, 0xc13329);
+      bloco(x + lado * 0.23, 0.65, 0, 0.07, 0.62, 0.47, 0xc13329);
+      for (const dx of [-0.17, 0.17])
+        for (const z of [-0.17, 0.17]) bloco(x + dx, 0.21, z, 0.05, 0.42, 0.05, ferro);
+      this.mesh(mesa, new THREE.CylinderGeometry(0.044, 0.048, 0.22, 10), 0x74421b, lado * 0.12, 0.88, 0.05);
+      this.mesh(mesa, new THREE.CylinderGeometry(0.021, 0.036, 0.1, 10), 0x67311b, lado * 0.12, 1.04, 0.05);
+      bloco(lado * 0.12, 0.88, 0.097, 0.073, 0.09, 0.012, 0xffcc54);
+    }
+    this.garagem.unirPecas(mesa);
+    return mesa;
+  }
+  async convidado(nome) {
+    const grupo = await carregarFigurante(this.garagem.loaderPilotos, nome, 1.64);
+    const ator = grupo.userData;
+    grupo.updateMatrixWorld(true);
+    grupo.position.y = 0.55 - ator.ossos.Hips.n.getWorldPosition(new THREE.Vector3()).y;
+    const copo = new THREE.Group();
+    for (const [r, h, y, cor] of [
+      [0.066, 0.17, 0, 0xf19b15],
+      [0.07, 0.045, 0.097, 0xfff4d8],
+      [0.068, 0.017, -0.087, 0xffde94],
+    ])
+      this.mesh(copo, new THREE.CylinderGeometry(r, r * 0.92, h, 16), cor, 0, y, 0);
+    grupo.add(copo);
+    ator.copo = copo;
+    for (const [lado, s] of [
+      ['Left', 1],
+      ['Right', -1],
+    ]) {
+      ator.orientar(lado + 'UpLeg', s * 0.15, -0.14, 1);
+      ator.orientar(lado + 'Leg', 0, -1, 0.12);
+      ator.orientar(lado + 'Foot', 0, -0.25, 1);
+    }
+    return grupo;
+  }
+  async sortearRodovia() {
+    const pilotos = this.garagem.sortearPilotos(this.carros, true);
+    const rodada = this.garagem.rodada;
+    const nomes = ELENCO.filter((n) => !this.carros.some((c) => c.nome === n));
+    const extras = this.carros.map((c) => c.nome);
+    while (nomes.length < this.mesas.length * 2)
+      nomes.push(extras.splice(Math.floor(Math.random() * extras.length), 1)[0]);
+    const lugares = [];
+    for (const mesa of this.mesas) {
+      for (const pessoa of mesa.dupla || []) mesa.mesh.remove(pessoa);
+      mesa.dupla = [];
+      for (const lado of [-1, 1]) {
+        const nome = nomes.splice(Math.floor(Math.random() * nomes.length), 1)[0];
+        if (!this.convidados.has(nome)) this.convidados.set(nome, this.convidado(nome));
+        lugares.push(
+          this.convidados.get(nome).then((grupo) => {
+            if (rodada !== this.garagem.rodada) return;
+            grupo.position.x = lado * 0.81;
+            grupo.rotation.y = -lado * 1.08;
+            grupo.userData.lado = lado;
+            mesa.mesh.add(grupo);
+            mesa.dupla.push(grupo);
+          }),
+        );
+      }
+    }
+    await Promise.all([pilotos, ...lugares]);
+  }
+  brindar(grupo, t) {
+    const a = grupo.userData;
+    const gole = THREE.MathUtils.smoothstep(Math.sin(t * 2.85 + a.lado * 1.12), -0.8, 0.77);
+    a.orientar('Head', 0, 1, 0.13 - 0.42 * gole);
+    a.ossos.Head.n.rotateY(a.lado * 0.38);
+    for (const [lado, s] of [
+      ['Left', 1],
+      ['Right', -1],
+    ]) {
+      const bebe = s === a.lado;
+      a.orientar(lado + 'Arm', s * 0.21, -0.82, 0.65);
+      a.orientar(lado + 'ForeArm', -s * 0.26, bebe ? 0.2 + gole * 1.65 : -0.25, bebe ? 1 - gole * 0.92 : 1);
+      a.orientar(lado + 'Hand', -s * 0.3, bebe ? 0.32 : -0.3, 1);
+      if (bebe) {
+        const mao = a.ossos[lado + 'Hand'].n;
+        mao.getWorldPosition(a.copo.position);
+        grupo.worldToLocal(a.copo.position);
+        a.copo.position.x -= s * 0.12 * gole;
+        a.copo.position.z += 0.084;
+        a.copo.position.y += 0.043;
+        a.copo.rotation.x = -gole * 0.9;
+      }
+    }
+  }
   galao() {
     const T = THREE,
       g = new T.Group();
@@ -7505,14 +7605,7 @@ class Rodovia extends Loja {
       c.fill();
     });
     this.mesh(g, new T.PlaneGeometry(0.37, 0.48), this.mat(0xffffff, logo, true), 0, 0, 0.18);
-    this.mesh(
-      g,
-      new T.PlaneGeometry(2.36, 2.36),
-      this.mat(0xffffff, this.brilho, true, true),
-      0,
-      0,
-      -0.21,
-    );
+    this.mesh(g, new T.PlaneGeometry(2.36, 2.36), this.mat(0xffffff, this.brilho, true, true), 0, 0, -0.21);
     return g;
   }
   destino() {
@@ -7573,6 +7666,7 @@ class Rodovia extends Loja {
       const m = e.mesh;
       m.visible = !e.morto && Math.abs(e.x - cx) < 24;
       m.position.set(e.x, e.y, 0);
+      if (m.visible && e.tipo === 'mesa') for (const grupo of e.dupla) this.brindar(grupo, t + e.indice);
       if (e.tipo === 'boleto') {
         m.rotation.z = 0.17 * Math.sin(4 * t);
         for (const s of [-1, 1]) m.userData[s].rotation.z = s * 0.56 * Math.sin(t * 14);
@@ -11123,6 +11217,7 @@ function evento(tipo, x, y) {
     return;
   }
   if (tipo === 'reinicioMoto') {
+    rodovia.pilotosProntos = rodovia.sortearRodovia();
     for (const f of rodovia.moto.fumaca) {
       f.vida = 0;
       f.m.visible = false;
@@ -11329,7 +11424,7 @@ function reiniciar() {
   }
   if (stage === 2) {
     inicio = false;
-    rodovia.pilotosProntos = rodovia.garagem.sortearPilotos(rodovia.carros, true);
+    rodovia.pilotosProntos = rodovia.sortearRodovia();
     painelRodovia();
     dica('Rodovia  •  Pule e segure ← para empinar', 2.35);
     for (const f of rodovia.moto.fumaca) {
